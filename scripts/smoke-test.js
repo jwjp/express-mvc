@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const net = require('node:net');
 const { authentication } = require('../middleware/authentication');
 
 const request = async (baseUrl, path, options = {}) => {
@@ -50,6 +51,14 @@ const resetRuntimeEnv = () => {
   delete process.env.CACHE_TTL_SECONDS;
   delete process.env.REDIS_URL;
   delete process.env.PASSWORD_RESET_DEBUG;
+  process.env.SMTP_HOST = '';
+  process.env.SMTP_PORT = '';
+  process.env.SMTP_FROM = '';
+  process.env.SMTP_USER = '';
+  process.env.SMTP_PASSWORD = '';
+  process.env.SMTP_SECURE = '';
+  process.env.SMTP_ALLOW_INSECURE = '';
+  process.env.APP_BASE_URL = '';
 };
 
 const runAuth = (path, { session = {}, ip = '127.0.0.1' } = {}) => new Promise((resolve) => {
@@ -81,6 +90,90 @@ const runAuth = (path, { session = {}, ip = '127.0.0.1' } = {}) => new Promise((
   const hashed = await hashPassword('test-password-1');
   assert.equal(await verifyPassword('test-password-1', hashed), true);
   assert.equal(await verifyPassword('wrong-password', hashed), false);
+
+  const { notifyReady } = require('../modules/processReady');
+  let readyMessage = '';
+  notifyReady((message) => {
+    readyMessage = message;
+  });
+  assert.equal(readyMessage, 'ready');
+  notifyReady(undefined);
+  assert.equal(readyMessage, 'ready');
+
+  const { resetLink, sendPasswordReset } = require('../modules/mailer');
+  process.env.NODE_ENV = 'development';
+  process.env.SMTP_HOST = '';
+  process.env.SMTP_FROM = '';
+  process.env.APP_BASE_URL = 'http://127.0.0.1:3000';
+  const resetToken = 'a'.repeat(64);
+  assert.equal(resetLink(resetToken), `http://127.0.0.1:3000/reset?token=${resetToken}`);
+  assert.equal(await sendPasswordReset({ email: 'person@example.com', token: resetToken }), false);
+  assert.equal(await sendPasswordReset({ email: 'bad\r\n@example.com', token: resetToken }), false);
+
+  const captured = [];
+  const smtp = net.createServer((socket) => {
+    let buffer = '';
+    let dataMode = false;
+    let data = '';
+    const finishData = () => {
+      captured.push(data);
+      dataMode = false;
+      data = '';
+      socket.write('250 OK\r\n');
+    };
+    socket.write('220 localhost ESMTP\r\n');
+    socket.on('data', (chunk) => {
+      buffer += chunk.toString('utf8');
+      if (dataMode) {
+        data += buffer;
+        buffer = '';
+        if (data.includes('\r\n.\r\n')) {
+          finishData();
+        }
+        return;
+      }
+      while (buffer.includes('\r\n')) {
+        const end = buffer.indexOf('\r\n');
+        const line = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        const upper = line.toUpperCase();
+        if (upper === 'DATA') {
+          dataMode = true;
+          data = buffer;
+          buffer = '';
+          socket.write('354 Go\r\n');
+          if (data.includes('\r\n.\r\n')) {
+            finishData();
+          }
+          return;
+        }
+        if (upper === 'QUIT') {
+          socket.write('221 bye\r\n');
+          return;
+        }
+        socket.write('250 OK\r\n');
+      }
+    });
+  });
+  await new Promise((resolve) => smtp.listen(0, '127.0.0.1', resolve));
+  process.env.SMTP_HOST = '127.0.0.1';
+  process.env.SMTP_PORT = String(smtp.address().port);
+  process.env.SMTP_FROM = 'reset@example.com';
+  process.env.SMTP_ALLOW_INSECURE = 'true';
+  process.env.SMTP_SECURE = '';
+  process.env.SMTP_USER = '';
+  try {
+    const mailedToken = 'b'.repeat(64);
+    assert.equal(await sendPasswordReset({
+      email: 'person@example.com',
+      token: mailedToken
+    }), true);
+    assert.match(captured.join('\n'), new RegExp(mailedToken));
+    assert.match(captured.join('\n'), /person@example.com/);
+  } finally {
+    await new Promise((resolve) => smtp.close(resolve));
+    resetRuntimeEnv();
+  }
 
   const cache = require('../modules/cache');
   delete process.env.CACHE_STORE;
@@ -142,6 +235,9 @@ const runAuth = (path, { session = {}, ip = '127.0.0.1' } = {}) => new Promise((
     assert.match(home.body, /Welcome to Express/);
     assert.match(home.body, /href="\/login"/);
     assert.doesNotMatch(home.body, /Sign out/);
+
+    const staleHome = await request(baseUrl, '/index');
+    assert.equal(staleHome.response.status, 404);
 
     const resetNotice = await request(baseUrl, '/login?notice=reset');
     assert.equal(resetNotice.response.status, 200);

@@ -21,15 +21,19 @@ CREATE TABLE IF NOT EXISTS bar (
 CREATE TABLE IF NOT EXISTS users (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT,
   username VARCHAR(32) NOT NULL,
+  email VARCHAR(254) NULL,
   password_hash VARCHAR(255) NOT NULL,
   role VARCHAR(16) NOT NULL DEFAULT 'member',
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
-  UNIQUE KEY uq_users_username (username)
+  UNIQUE KEY uq_users_username (username),
+  UNIQUE KEY uq_users_email (email)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Existing databases created before roles:
+-- Existing databases created before roles or email:
 -- ALTER TABLE users ADD COLUMN role VARCHAR(16) NOT NULL DEFAULT 'member';
+-- ALTER TABLE users ADD COLUMN email VARCHAR(254) NULL;
+-- ALTER TABLE users ADD UNIQUE KEY uq_users_email (email);
 
 CREATE TABLE IF NOT EXISTS password_resets (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT,

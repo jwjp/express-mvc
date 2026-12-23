@@ -2,25 +2,47 @@ const { db } = require('../modules/db');
 
 const findByUsername = async (username) => {
   const rows = await db(
-    'SELECT id, username, password_hash, role FROM users WHERE username = ? LIMIT 1',
+    'SELECT id, username, email, password_hash, role FROM users WHERE username = ? LIMIT 1',
     [username]
   );
   return rows[0] || null;
 };
 
-const createAccount = async (username, passwordHash) => {
+const createAccount = async (username, passwordHash, email = null) => {
   try {
     const result = await db(
-      'INSERT INTO users (username, password_hash) VALUES (?, ?)',
-      [username, passwordHash]
+      'INSERT INTO users (username, password_hash, email) VALUES (?, ?, ?)',
+      [username, passwordHash, email]
     );
-    return { id: result.insertId, username };
+    return { id: result.insertId, username, email };
   } catch (err) {
     if (err && err.code === 'ER_DUP_ENTRY') {
-      return null;
+      const message = String(err.sqlMessage || err.message || '');
+      return { conflict: message.includes('email') ? 'email' : 'username' };
     }
     throw err;
   }
+};
+
+const listAccounts = async (limit = 100) => db(
+  'SELECT id, username, email, role FROM users ORDER BY id DESC LIMIT ?',
+  [limit]
+);
+
+const setRoleByUsername = async (username, role) => {
+  const rows = await db(
+    'SELECT id FROM users WHERE username = ? LIMIT 1',
+    [username]
+  );
+  if (!rows[0]) {
+    return null;
+  }
+
+  await db(
+    'UPDATE users SET role = ? WHERE id = ?',
+    [role, rows[0].id]
+  );
+  return { id: rows[0].id, username };
 };
 
 const updatePassword = async (userId, passwordHash) => {
@@ -65,8 +87,10 @@ const deleteResetTokens = async (userId) => {
 module.exports = {
   findByUsername,
   createAccount,
+  listAccounts,
   updatePassword,
   setRole,
+  setRoleByUsername,
   saveResetToken,
   findValidReset,
   deleteResetTokens

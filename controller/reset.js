@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { resetPassword } = require('../modules/accountService');
+const { clearSession, resetPassword } = require('../modules/accountService');
 const { renderReset, validCredentials } = require('../modules/authPages');
 
 router.get('/', (req, res) => {
@@ -32,6 +32,9 @@ router.post('/', async (req, res, next) => {
       return res.status(400).type('html').send(renderReset({
         error: 'This reset link is invalid.'
       }));
+    }
+    if (req.session?.user_id && Number(req.session.user_id) === Number(user.id)) {
+      await clearSession(req, res);
     }
     return res.redirect('/login?notice=reset');
   } catch (err) {

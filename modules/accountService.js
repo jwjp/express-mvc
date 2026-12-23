@@ -7,6 +7,8 @@ const {
   findValidReset,
   deleteResetTokens
 } = require('../model/accounts');
+const { destroyUserSessions } = require('./sessionStore');
+const { sendPasswordReset } = require('./mailer');
 const { DUMMY_HASH, hashPassword, verifyPassword } = require('./password');
 
 const registrationAllowed = () => process.env.ALLOW_REGISTRATION === 'true';
@@ -27,9 +29,9 @@ const authenticate = async (username, password) => {
   };
 };
 
-const registerAccount = async (username, password) => {
+const registerAccount = async (username, password, email = null) => {
   const passwordHash = await hashPassword(password);
-  return createAccount(username, passwordHash);
+  return createAccount(username, passwordHash, email || null);
 };
 
 const establishSession = (req, user) => new Promise((resolve, reject) => {
@@ -58,6 +60,7 @@ const issuePasswordReset = async (username) => {
 
   const token = crypto.randomBytes(32).toString('hex');
   await saveResetToken(account.id, hashToken(token));
+  await sendPasswordReset({ email: account.email, token });
   return token;
 };
 
@@ -73,6 +76,7 @@ const resetPassword = async (token, password) => {
 
   await updatePassword(row.userId, await hashPassword(password));
   await deleteResetTokens(row.userId);
+  await destroyUserSessions(row.userId);
   return { id: row.userId, username: row.username };
 };
 

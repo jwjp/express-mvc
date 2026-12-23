@@ -7,7 +7,8 @@
   },
   "scripts": {
     "start": "node ./bin/www",
-    "test": "node ./scripts/smoke-test.js"
+    "test": "node ./scripts/smoke-test.js",
+    "test:db": "node ./scripts/db-smoke-test.js"
   },
   "dependencies": {
     "compression": "^1.8.0",

@@ -6,3 +6,17 @@ body {
 a {
     color: #00B7FF;
 }
+
+form {
+    margin-top: 16px;
+}
+
+label,
+button {
+    display: block;
+    margin: 8px 0;
+}
+
+.error {
+    color: #b00020;
+}

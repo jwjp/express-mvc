@@ -50,6 +50,9 @@ const getPool = () => {
       database: process.env.DB_NAME,
       user: process.env.DB_USERNAME,
       password: process.env.DB_PASSWORD,
+      port: Number.parseInt(process.env.DB_PORT || '3306', 10) || 3306,
+      connectTimeout: 10000,
+      allowPublicKeyRetrieval: process.env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL === 'true',
       connectionLimit: 10,
       waitForConnections: true,
       enableKeepAlive: true,
@@ -89,6 +92,16 @@ const transaction = async (callback) => {
   }
 };
 
+const executeRaw = async (sql) => {
+  const conn = await getPool().getConnection();
+  try {
+    const [rows] = await conn.query(sql);
+    return rows;
+  } finally {
+    conn.release();
+  }
+};
+
 const closePool = async () => {
   if (!pool) {
     return;
@@ -99,4 +112,4 @@ const closePool = async () => {
   await current.end();
 };
 
-module.exports = { db, transaction, closePool };
+module.exports = { db, transaction, executeRaw, closePool };

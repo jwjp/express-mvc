@@ -1,0 +1,46 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: sample
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Database smoke test
+        run: npm run test:db
+        env:
+          RUN_DB_TESTS: "true"
+          DB_HOST: 127.0.0.1
+          DB_PORT: "3306"
+          DB_NAME: sample
+          DB_USERNAME: root
+          DB_PASSWORD: root
+          NODE_ENV: development
+          AUTH_ENABLED: "true"
+          ALLOW_REGISTRATION: "true"
+          SESSION_SECRET: ci-only-session-secret
+          QUERY_LOG_ENABLED: "false"
+          DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"

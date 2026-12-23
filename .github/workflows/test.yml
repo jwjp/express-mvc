@@ -43,3 +43,4 @@ jobs:
           ALLOW_REGISTRATION: "true"
           SESSION_SECRET: ci-only-session-secret
           QUERY_LOG_ENABLED: "false"
+          DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"

@@ -52,6 +52,7 @@ const getPool = () => {
       password: process.env.DB_PASSWORD,
       port: Number.parseInt(process.env.DB_PORT || '3306', 10) || 3306,
       connectTimeout: 10000,
+      allowPublicKeyRetrieval: process.env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL === 'true',
       connectionLimit: 10,
       waitForConnections: true,
       enableKeepAlive: true,

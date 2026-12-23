@@ -10,6 +10,7 @@ process.env.AUTH_ENABLED = 'true';
 process.env.ALLOW_REGISTRATION = 'true';
 process.env.SESSION_SECRET = 'db-test-only-session-secret';
 process.env.QUERY_LOG_ENABLED = 'false';
+process.env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL = 'true';
 delete process.env.CORS_ORIGINS;
 delete process.env.RATE_LIMIT;
 delete process.env.ALLOWED_IPS;
@@ -66,7 +67,22 @@ const cookieHeader = (response) => {
   return cookies.map((item) => item.split(';')[0]).filter(Boolean).join('; ');
 };
 
+const waitForDatabase = async () => {
+  let lastError;
+  for (let attempt = 1; attempt <= 15; attempt += 1) {
+    try {
+      await executeRaw('SELECT 1');
+      return;
+    } catch (err) {
+      lastError = err;
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+  }
+  throw lastError;
+};
+
 const applySchema = async () => {
+  await waitForDatabase();
   const sql = fs.readFileSync(path.join(__dirname, '..', 'sql', 'schema.sql'), 'utf8');
   const statements = sql
     .split('\n')

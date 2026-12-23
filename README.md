@@ -102,6 +102,7 @@ The application can be configured through environment variables in `.env`:
 ```
 DB_HOST=localhost
 DB_PORT=3306
+DB_ALLOW_PUBLIC_KEY_RETRIEVAL=true
 DB_NAME=sample
 DB_USERNAME=root
 DB_PASSWORD=root
@@ -154,6 +155,8 @@ Set `ALLOW_REGISTRATION=true` to open `/register` and `POST /api/auth/register`.
 Set `QUERY_LOG_ENABLED=true` only when non-SELECT SQL logging is acceptable for the environment.
 
 Apply `sql/schema.sql` before using `/users/sample` or login. `DB_HOST`, `DB_NAME`, and `DB_USERNAME` are required at the first query. `DB_PORT` defaults to 3306.
+
+`DB_ALLOW_PUBLIC_KEY_RETRIEVAL=true` lets mysql2 fetch the server RSA key over a non-TLS connection. Use it for a trusted local or Docker MySQL. Leave it unset when the database connection uses TLS.
 
 ## 📝 Logging
 

@@ -4,7 +4,7 @@ const {db, transaction} = require("../modules/db");
 /**
  * Sample
  */
-const getFooBar = async ({ limit = 10, offset = 0, userId = null } = {}) => {
+const getFooBar = async ({ limit = 10, offset = 0, id = null } = {}) => {
   let sql = `
       SELECT
           b.id,
@@ -18,9 +18,9 @@ const getFooBar = async ({ limit = 10, offset = 0, userId = null } = {}) => {
 
   const params = [];
 
-  if (userId !== null) {
+  if (id !== null) {
     sql += ' WHERE b.id = ?';
-    params.push(userId);
+    params.push(id);
   }
 
   sql += ' ORDER BY b.created_at DESC LIMIT ? OFFSET ?';

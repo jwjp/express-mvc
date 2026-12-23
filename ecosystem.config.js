@@ -32,10 +32,12 @@ module.exports = {
     },
     {
       // production
+      // FileStore sessions are local files. Cluster workers do not share them
+      // safely, so this stays a single fork until a shared store is configured.
       name   : "express-mvc/production",
       script : "./bin/www",
-      exec_mode: "cluster",
-      instances: 4,
+      exec_mode: "fork",
+      instances: 1,
       time   : false,
       watch  : false,
       ignore_watch : [".*", "node_modules", "logs", "sessions"],
@@ -47,7 +49,7 @@ module.exports = {
         NODE_NO_WARNINGS: "1",
         PORT: 3000,
         HOST: "0.0.0.0",
-        DEBUG: "express-ejs:*"
+        DEBUG: "express-mvc:*"
       },
       wait_ready: true,
       kill_timeout: 5000,

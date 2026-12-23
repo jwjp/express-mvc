@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { authentication } = require('../middleware/authentication');
 
 const request = async (baseUrl, path, options = {}) => {
   const response = await fetch(`${baseUrl}${path}`, options);
@@ -36,11 +37,73 @@ const clearAppCache = () => {
   delete require.cache[require.resolve('../app')];
 };
 
-(async () => {
-  clearAppCache();
+const resetRuntimeEnv = () => {
   process.env.NODE_ENV = 'development';
   delete process.env.CORS_ORIGINS;
   delete process.env.SESSION_SECRET;
+  delete process.env.AUTH_ENABLED;
+  delete process.env.RATE_LIMIT;
+  delete process.env.ALLOWED_IPS;
+};
+
+const runAuth = (path, { session = {}, ip = '127.0.0.1' } = {}) => new Promise((resolve) => {
+  const req = {
+    path,
+    session,
+    ip,
+    socket: { remoteAddress: ip }
+  };
+  const res = {
+    statusCode: 200,
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(body) {
+      resolve({ status: this.statusCode, body });
+    },
+    redirect(location) {
+      resolve({ status: 302, location });
+    }
+  };
+
+  authentication(req, res, () => resolve({ status: 200, next: true }));
+});
+
+(async () => {
+  const login = await runAuth('/login');
+  assert.equal(login.next, true);
+
+  const loginExtra = await runAuth('/login-extra');
+  assert.equal(loginExtra.status, 302);
+  assert.equal(loginExtra.location, '/login?error=empty_user');
+
+  const loggedInLogin = await runAuth('/login', { session: { user_id: 7 } });
+  assert.equal(loggedInLogin.status, 302);
+  assert.equal(loggedInLogin.location, '/');
+
+  const page = await runAuth('/settings');
+  assert.equal(page.status, 302);
+  assert.equal(page.location, '/login?error=empty_user');
+
+  const authed = await runAuth('/users/sample', { session: { user_id: 7 } });
+  assert.equal(authed.next, true);
+
+  process.env.ALLOWED_IPS = '*';
+  const wildcard = await runAuth('/users/sample');
+  assert.equal(wildcard.status, 401);
+
+  process.env.ALLOWED_IPS = '127.0.0.1';
+  const allowedIp = await runAuth('/users/sample');
+  assert.equal(allowedIp.next, true);
+
+  process.env.ALLOWED_IPS = '10.0.0.8';
+  const otherIp = await runAuth('/users/sample');
+  assert.equal(otherIp.status, 401);
+  delete process.env.ALLOWED_IPS;
+
+  clearAppCache();
+  resetRuntimeEnv();
 
   const app = require('../app');
   await withServer(app, async (baseUrl) => {
@@ -48,11 +111,25 @@ const clearAppCache = () => {
     assert.equal(home.response.status, 200);
     assert.match(home.body, /Welcome to Express/);
 
+    const css = await request(baseUrl, '/stylesheets/style.css');
+    assert.equal(css.response.status, 200);
+    assert.match(css.body, /Lucida Grande/);
+
+    const health = await request(baseUrl, '/health');
+    assert.equal(health.response.status, 200);
+    assert.equal(health.body.success, true);
+    assert.equal(health.body.data.status, 'ok');
+
     const api = await request(baseUrl, '/api');
     assert.equal(api.response.status, 200);
     assert.equal(api.response.headers.has('x-powered-by'), false);
     assert.equal(api.body.success, true);
+    assert.equal(api.body.message, 'Success');
     assert.equal(api.body.data.message, 'API is working');
+
+    const missing = await request(baseUrl, '/missing-route');
+    assert.equal(missing.response.status, 404);
+    assert.equal(missing.body.success, false);
 
     const invalidLimit = await request(baseUrl, '/users/sample?limit=101');
     assert.equal(invalidLimit.response.status, 400);
@@ -64,11 +141,13 @@ const clearAppCache = () => {
   });
 
   clearAppCache();
+  resetRuntimeEnv();
   process.env.NODE_ENV = 'production';
   delete process.env.SESSION_SECRET;
   assert.throws(() => require('../app'), /SESSION_SECRET/);
 
   clearAppCache();
+  resetRuntimeEnv();
   process.env.NODE_ENV = 'production';
   process.env.SESSION_SECRET = 'test-only-strong-session-secret';
   process.env.CORS_ORIGINS = 'http://allowed.local';
@@ -82,6 +161,70 @@ const clearAppCache = () => {
     assert.equal(blockedCors.response.status, 403);
     assert.equal(blockedCors.body.success, false);
   });
+
+  clearAppCache();
+  resetRuntimeEnv();
+  process.env.AUTH_ENABLED = 'true';
+
+  const authApp = require('../app');
+  await withServer(authApp, async (baseUrl) => {
+    const home = await request(baseUrl, '/');
+    assert.equal(home.response.status, 200);
+
+    const health = await request(baseUrl, '/health');
+    assert.equal(health.response.status, 200);
+
+    const css = await request(baseUrl, '/stylesheets/style.css');
+    assert.equal(css.response.status, 200);
+
+    const api = await request(baseUrl, '/api');
+    assert.equal(api.response.status, 401);
+    assert.equal(api.body.success, false);
+
+    const users = await request(baseUrl, '/users');
+    assert.equal(users.response.status, 401);
+    assert.equal(users.body.success, false);
+  });
+
+  clearAppCache();
+  resetRuntimeEnv();
+  process.env.RATE_LIMIT = '2';
+
+  const limitedApp = require('../app');
+  await withServer(limitedApp, async (baseUrl) => {
+    for (let i = 0; i < 5; i += 1) {
+      const health = await request(baseUrl, '/health');
+      assert.equal(health.response.status, 200);
+    }
+
+    const first = await request(baseUrl, '/api');
+    const second = await request(baseUrl, '/api');
+    const third = await request(baseUrl, '/api');
+    assert.equal(first.response.status, 200);
+    assert.equal(second.response.status, 200);
+    assert.equal(third.response.status, 429);
+  });
+
+  const savedDbEnv = {
+    DB_HOST: process.env.DB_HOST,
+    DB_NAME: process.env.DB_NAME,
+    DB_USERNAME: process.env.DB_USERNAME
+  };
+  delete process.env.DB_HOST;
+  delete process.env.DB_NAME;
+  delete process.env.DB_USERNAME;
+
+  const { db, closePool } = require('../modules/db');
+  await assert.rejects(() => db('SELECT 1'), /Missing database configuration/);
+  await closePool();
+
+  for (const [key, value] of Object.entries(savedDbEnv)) {
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
+  }
 
   console.log('Smoke tests passed.');
 })().catch((err) => {

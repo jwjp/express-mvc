@@ -22,7 +22,6 @@ router.get('/sample', validate([
     const { page = 1, limit = 10 } = matchedData(req, { locations: ['query'] });
     const offset = (page - 1) * limit;
 
-    // 함수를 직접 호출
     const [users, total] = await Promise.all([
       getFooBar({ limit, offset }),
       getTotalCount()
@@ -49,19 +48,16 @@ router.get('/sample/:id', validate([
   param('id').isInt({ min: 1 }).toInt()
 ]), async (req, res, next) => {
   try {
-    const { id: userId } = matchedData(req, { locations: ['params'] });
+    const { id } = matchedData(req, { locations: ['params'] });
 
     const users = await getFooBar({
       limit: 1,
       offset: 0,
-      userId
+      id
     });
 
     if (!users || users.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: 'Not found.'
-      });
+      return res.error('Not found.', 404);
     }
 
     res.success('success', users[0]);

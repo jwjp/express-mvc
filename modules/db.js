@@ -34,8 +34,17 @@ const wrapConnection = (conn) => {
   return conn;
 };
 
+const assertDbConfig = () => {
+  const missing = ['DB_HOST', 'DB_NAME', 'DB_USERNAME'].filter((key) => !process.env[key]);
+
+  if (missing.length > 0) {
+    throw new Error(`Missing database configuration: ${missing.join(', ')}`);
+  }
+};
+
 const getPool = () => {
   if (!pool) {
+    assertDbConfig();
     pool = mysql.createPool({
       host: process.env.DB_HOST,
       database: process.env.DB_NAME,
@@ -80,4 +89,14 @@ const transaction = async (callback) => {
   }
 };
 
-module.exports = { db, transaction };
+const closePool = async () => {
+  if (!pool) {
+    return;
+  }
+
+  const current = pool;
+  pool = null;
+  await current.end();
+};
+
+module.exports = { db, transaction, closePool };

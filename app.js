@@ -46,16 +46,19 @@ const parseTrustProxy = (value) => {
 };
 
 const allowedOrigins = parseList(process.env.CORS_ORIGINS);
+const skipLimit = (req) => req.path === '/health';
 const speedLimiter = slowDown({
   windowMs: 15 * 60 * 1000,
   delayAfter: toPositiveInteger(process.env.SLOW_DOWN_AFTER, 50),
-  delayMs: () => toPositiveInteger(process.env.SLOW_DOWN_DELAY_MS, 2000)
+  delayMs: () => toPositiveInteger(process.env.SLOW_DOWN_DELAY_MS, 2000),
+  skip: skipLimit
 });
 const rateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: toPositiveInteger(process.env.RATE_LIMIT, 100),
   standardHeaders: true,
-  legacyHeaders: false
+  legacyHeaders: false,
+  skip: skipLimit
 });
 
 const trustProxy = parseTrustProxy(process.env.TRUST_PROXY);
@@ -64,10 +67,14 @@ if (trustProxy !== undefined) {
 }
 app.disable('x-powered-by');
 
+if (process.env.exec_mode === 'cluster_mode') {
+  logger.warn('PM2 cluster mode is unsafe with the file session store. Run a single fork, or replace FileStore with a shared store before raising instances.');
+}
+
 // 0. Compression
 app.use(compression());
 
-// 1. Security
+// 1. Security headers
 app.use(helmet());
 app.use(cors({
   origin: (origin, callback) => {
@@ -81,14 +88,21 @@ app.use(cors({
   credentials: true
 }));
 
-// 2. Parsing
+// 2. Static assets. Routes own "/" so the directory index is disabled.
+app.use(express.static(path.join(__dirname, 'view'), {
+  extensions: ['html'],
+  index: false
+}));
+
+// 3. Parsing
 app.use(express.json({ limit: process.env.JSON_LIMIT || '1mb' }));
 app.use(express.urlencoded({ extended: false, limit: process.env.FORM_LIMIT || '1mb' }));
 app.use(cookieParser());
 
-// 3. Session
+// 4. Session. FileStore is local to this process.
 app.use(session({
   store: new FileStore({
+    path: path.join(__dirname, 'sessions'),
     retries: 0,
     ttl: 12 * 60 * 60, // 12 hours
   }),
@@ -104,40 +118,33 @@ app.use(session({
   }
 }));
 
-// TODO: Passport
-// app.use(passport.initialize());
-// app.use(passport.session());
-// TODO: or custom auth
-// app.use(authentication);
-// app.use(authorization);
-
-// 4. Logger
+// 5. Logger
 app.use(accessLogger);
 
-// 5. Limiter
+// 6. Limiter. Static files are already served and do not consume the budget.
 app.use(speedLimiter);
 app.use(rateLimiter);
 
-// 6. Response Handler
+// 7. Response Handler
 app.use(responseHandler());
 
-// 7. Static
-app.use(express.static(path.join(__dirname, 'view'), { extensions: ['html'] }));
+// 8. Optional session gate. Off unless AUTH_ENABLED=true.
+if (process.env.AUTH_ENABLED === 'true') {
+  const { authentication } = require('./middleware/authentication');
+  app.use(authentication);
+}
 
-// 8. Controller
+// 9. Controller
 routerLoader(path.join(__dirname, 'controller'))(app);
 
-// TODO: - https: nginx
-//       - passport
-//       - cache
-
-// 9. 404 Error
-app.use((req, res, next) => {
-  logger.error(`404 Not Found: ${req.originalUrl}`);
+// 10. 404
+app.use((req, res) => {
+  const url = String(req.originalUrl || '').replace(/[\r\n\u2028\u2029]/g, ' ');
+  logger.warn(`404 Not Found: ${url}`);
   res.error('404 Not Found', 404);
 });
 
-// 10. Error
+// 11. Error
 app.use((err, req, res, next) => {
   const status = err?.statusCode || err?.status || 500;
   const message = status >= 500 && isProduction

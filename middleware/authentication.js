@@ -1,5 +1,4 @@
-// middleware/authentication.js
-// TODO: check login
+// Optional session gate. Mount it only when AUTH_ENABLED=true.
 const { logger } = require("../modules/logger");
 
 const parseList = (value) => (value || '')
@@ -7,65 +6,67 @@ const parseList = (value) => (value || '')
   .map(item => item.trim())
   .filter(Boolean);
 
+const PUBLIC_PATHS = new Set([
+  '/',
+  '/health',
+  '/login',
+  '/api/auth/login',
+  '/api/auth/logout'
+]);
+
+const PUBLIC_PREFIXES = [
+  '/stylesheets/',
+  '/fonts/',
+  '/images/',
+  '/javascripts/'
+];
+
+const normalizePath = (url) => {
+  if (!url || url === '/') {
+    return '/';
+  }
+
+  return url.length > 1 && url.endsWith('/') ? url.slice(0, -1) : url;
+};
+
+const isPublicPath = (url) => {
+  if (PUBLIC_PATHS.has(url)) {
+    return true;
+  }
+
+  return PUBLIC_PREFIXES.some(prefix => url.startsWith(prefix));
+};
+
+const isApiPath = (url) => url === '/api'
+  || url.startsWith('/api/')
+  || url === '/users'
+  || url.startsWith('/users/');
+
+const clientIp = (req) => req.ip || req.socket?.remoteAddress || '';
+
 const authentication = (req, res, next) => {
-  if (process.env.NODE_ENV === 'development') {
-    return next();
+  const url = normalizePath(req.path);
+
+  if (url === '/login' && req.session?.user_id) {
+    return res.redirect('/');
   }
 
-  // public path
-  const publicPaths = [
-    '/login',
-    '/api/auth/login',
-    '/api/auth/logout',
-    '/stylesheets/',
-    '/fonts/',
-    '/images/',
-    '/javascripts/'
-  ];
-
-  // url
-  const urlWithoutQuery = req.path.split('?')[0];
-
-  // already login
-  if (urlWithoutQuery === '/login' && req.session && req.session.user_id) {
-    return res.redirect(`/`);
-  }
-
-  // ip
-  const ip = req.ip ||
-    req.headers['x-forwarded-for']?.split(',')[0]?.trim() ||
-    req.headers['x-real-ip'] ||
-    req.connection.remoteAddress ||
-    req.socket.remoteAddress;
-
-  // allowed ip
   const allowedIps = parseList(process.env.ALLOWED_IPS);
-  const isPublicPath = publicPaths.some(path =>
-    urlWithoutQuery === '' ||
-    urlWithoutQuery === '/' ||
-    urlWithoutQuery.startsWith(path)
-  );
-  const isAllowedIp = allowedIps.includes('*') || allowedIps.includes(ip);
-
-  // pass
-  if (isPublicPath || isAllowedIp) {
+  if (isPublicPath(url) || allowedIps.includes(clientIp(req))) {
     return next();
   }
 
-  // check session
-  if (!req.session || !req.session.user_id) {
+  if (!req.session?.user_id) {
     logger.warn('No authentication information.');
 
-    // response text
-    if (req.path.startsWith('/api/')) {
+    if (isApiPath(url)) {
       return res.status(401).json({
         success: false,
         message: 'No authentication information.'
       });
     }
 
-    // redirect
-    return res.redirect(`/login?error=empty_user`);
+    return res.redirect('/login?error=empty_user');
   }
 
   next();

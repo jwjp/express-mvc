@@ -4,7 +4,7 @@ const {
   registrationAllowed,
   registerAccount
 } = require('../modules/accountService');
-const { renderMessage, renderRegister, validCredentials } = require('../modules/authPages');
+const { renderMessage, renderRegister, validCredentials, validEmail } = require('../modules/authPages');
 
 router.use((req, res, next) => {
   if (!registrationAllowed()) {
@@ -21,24 +21,27 @@ router.get('/', (req, res) => {
 router.post('/', async (req, res, next) => {
   const username = String(req.body?.username || '').trim();
   const password = String(req.body?.password || '');
+  const email = String(req.body?.email || '').trim().toLowerCase();
 
-  if (!validCredentials(username, password)) {
+  if (!validCredentials(username, password) || (email && !validEmail(email))) {
     res.status(400);
     res.set('Cache-Control', 'no-store');
     return res.type('html').send(renderRegister({
-      error: 'Use 3 to 32 letters, numbers, or underscores, and a password of 8 to 72 characters.',
-      username
+      error: 'Use 3 to 32 letters, numbers, or underscores, a password of 8 to 72 characters, and a valid email or none.',
+      username,
+      email
     }));
   }
 
   try {
-    const created = await registerAccount(username, password);
-    if (!created) {
+    const created = await registerAccount(username, password, email || null);
+    if (created.conflict) {
       res.status(409);
       res.set('Cache-Control', 'no-store');
       return res.type('html').send(renderRegister({
-        error: 'That username is taken.',
-        username
+        error: created.conflict === 'email' ? 'That email is taken.' : 'That username is taken.',
+        username,
+        email
       }));
     }
 

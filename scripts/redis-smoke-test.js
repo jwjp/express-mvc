@@ -18,6 +18,10 @@ delete process.env.CORS_ORIGINS;
 delete process.env.RATE_LIMIT;
 delete process.env.ALLOWED_IPS;
 delete process.env.PASSWORD_RESET_DEBUG;
+process.env.SMTP_HOST = '';
+process.env.SMTP_FROM = '';
+process.env.APP_BASE_URL = '';
+process.env.SMTP_ALLOW_INSECURE = '';
 
 if (process.env.RUN_REDIS_TESTS !== 'true') {
   console.error('Set RUN_REDIS_TESTS=true to run Redis session and cache tests.');
@@ -184,6 +188,31 @@ const withServer = async (app, callback) => {
       assert.ok(Number(afterWrite.body.data.pagination.total) >= totalBefore + 1);
       const restored = await collectKeys('cache:foobar*');
       assert.ok(restored.length >= 1);
+
+      process.env.PASSWORD_RESET_DEBUG = 'true';
+      const issued = await request(baseUrl, '/api/auth/forgot', {
+        method: 'POST',
+        json: { username }
+      });
+      delete process.env.PASSWORD_RESET_DEBUG;
+      assert.match(issued.body.data.resetToken, /^[a-f0-9]{64}$/i);
+
+      const reset = await request(baseUrl, '/api/auth/reset', {
+        method: 'POST',
+        cookie,
+        json: { token: issued.body.data.resetToken, password: 'test-password-2' }
+      });
+      assert.equal(reset.response.status, 200);
+
+      const stale = await request(baseUrl, '/users/sample', { cookie });
+      assert.equal(stale.response.status, 401);
+      assert.equal((await collectKeys('sess:*')).length, 0);
+
+      const again = await request(baseUrl, '/api/auth/login', {
+        method: 'POST',
+        json: { username, password: 'test-password-2' }
+      });
+      assert.equal(again.response.status, 200);
     });
   } finally {
     if (schemaReady) {

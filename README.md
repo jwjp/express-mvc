@@ -131,6 +131,13 @@ REDIS_URL=redis://127.0.0.1:6379
 CACHE_STORE=memory
 CACHE_TTL_SECONDS=30
 PASSWORD_RESET_DEBUG=false
+SMTP_HOST=
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=
+SMTP_PASSWORD=
+SMTP_FROM=
+APP_BASE_URL=http://localhost:3000
 ```
 
 
@@ -151,7 +158,7 @@ The following features are prepared but optional:
 
 In production, set `SESSION_SECRET` to a strong non-default value. If the app runs behind a reverse proxy that terminates HTTPS, set `TRUST_PROXY` to the proxy hop count, for example `1`.
 
-Session state defaults to local files (`SESSION_STORE=file`). The production PM2 app is one fork. Raise `instances` only after `SESSION_STORE=redis` and `REDIS_URL` point at a shared Redis. The app warns if PM2 cluster mode is on while the store is still files.
+Session state defaults to local files (`SESSION_STORE=file`). The production PM2 app is one fork. `express-mvc/production-redis` is a separate PM2 app that runs two cluster workers with `SESSION_STORE=redis`. Raise `instances` on that app only. The process sends PM2 `ready` after it listens. The app warns if cluster mode is on while the store is still files.
 
 `ALLOWED_IPS` is optional. Each entry must match `req.ip` exactly and may bypass authentication. A wildcard is not accepted.
 
@@ -159,11 +166,11 @@ Set `AUTH_ENABLED=true` to require `req.session.user_id` outside `/`, `/health`,
 
 `GET /` shows a Login link, or the signed-in username, role, and a Sign out button that posts to `/logout`. `GET /login` and `POST /login` sign in against the `users` table. `POST /api/auth/login` takes the same username and password as JSON. `POST /api/auth/logout` clears the session for API clients. Passwords are stored with scrypt. A username is 3 to 32 letters, numbers, or underscores, and a password is 8 to 72 characters.
 
-Set `ALLOW_REGISTRATION=true` to open `/register` and `POST /api/auth/register`. Leave it false in production after the first account exists.
+Set `ALLOW_REGISTRATION=true` to open `/register` and `POST /api/auth/register`. Email is optional. Leave registration false in production after the first account exists.
 
-Accounts have `users.role`, which defaults to `member`. The session stores that role at login. While `AUTH_ENABLED=true`, `/users/sample` requires `member` or `admin`. `GET /admin` always requires `admin`. Promote an account with `UPDATE users SET role = 'admin' WHERE username = '...';` and sign in again. Databases created before this column need `ALTER TABLE users ADD COLUMN role VARCHAR(16) NOT NULL DEFAULT 'member';`.
+Accounts have `users.role`, which defaults to `member`. The session stores that role at login. While `AUTH_ENABLED=true`, `/users/sample` requires `member` or `admin`. `GET /admin` always requires `admin`. The page lists accounts, and an admin can change another account's role. That signs the other account out. An admin cannot change their own role. Databases created before these columns need `ALTER TABLE users ADD COLUMN role VARCHAR(16) NOT NULL DEFAULT 'member';` and `ALTER TABLE users ADD COLUMN email VARCHAR(254) NULL;` plus a unique key on `email`.
 
-`GET /forgot` and `POST /forgot` accept a username and always answer "If the account exists, a reset link was issued." `POST /api/auth/forgot` does the same. There is no mailer. The raw token is returned as `data.resetToken` only when `NODE_ENV` is not `production` and `PASSWORD_RESET_DEBUG=true`. `POST /api/auth/reset` and the `/reset` form set a new password when the token is valid. Tokens expire after 30 minutes.
+`GET /forgot` and `POST /forgot` accept a username and always answer "If the account exists, a reset link was issued." `POST /api/auth/forgot` does the same. When `SMTP_HOST`, `SMTP_FROM`, `APP_BASE_URL`, and the account email are set, the reset link is emailed. `SMTP_SECURE=true` uses implicit TLS. Otherwise the server must offer STARTTLS. The raw token is returned as `data.resetToken` only when `NODE_ENV` is not `production` and `PASSWORD_RESET_DEBUG=true`. `POST /api/auth/reset` and the `/reset` form set a new password when the token is valid, then remove every session for that account. Tokens expire after 30 minutes. `GET /` is rendered by the home controller.
 
 `CACHE_STORE` is `memory` (default), `redis`, or `none`. Sample list and count queries are cached for `CACHE_TTL_SECONDS` (default 30) and cleared after a sample row is created.
 

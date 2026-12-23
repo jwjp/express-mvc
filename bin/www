@@ -10,6 +10,7 @@ let http = require('http');
 let { closePool } = require('../modules/db');
 let { closeSessionStore } = require('../modules/sessionStore');
 let { closeCache } = require('../modules/cache');
+let { notifyReady } = require('../modules/processReady');
 
 /**
  * Get port from environment and store in Express.
@@ -135,10 +136,5 @@ function onListening() {
     ? 'pipe ' + addr
     : 'port ' + addr.port;
   debug('Listening on ' + bind);
-
-  // process.send only exists when running under PM2
-  if (process.send) {
-    process.send('ready');
-    debug('Sent "ready" signal to PM2');
-  }
+  notifyReady();
 }

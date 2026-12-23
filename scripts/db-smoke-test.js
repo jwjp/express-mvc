@@ -18,6 +18,10 @@ delete process.env.SESSION_STORE;
 delete process.env.CACHE_STORE;
 delete process.env.REDIS_URL;
 delete process.env.PASSWORD_RESET_DEBUG;
+process.env.SMTP_HOST = '';
+process.env.SMTP_FROM = '';
+process.env.APP_BASE_URL = '';
+process.env.SMTP_ALLOW_INSECURE = '';
 
 if (process.env.RUN_DB_TESTS !== 'true') {
   console.error('Set RUN_DB_TESTS=true to run database tests against DB_NAME=sample.');
@@ -119,6 +123,7 @@ const withServer = async (app, callback) => {
 
 (async () => {
   const username = `ci${crypto.randomBytes(4).toString('hex')}`;
+  const otherName = `em${crypto.randomBytes(4).toString('hex')}`;
   const password = 'test-password-1';
   let userId = null;
   const fooIds = [];
@@ -194,6 +199,59 @@ const withServer = async (app, callback) => {
       assert.match(adminPage.body, /Admin/);
       assert.match(adminPage.body, new RegExp(username));
 
+      const otherEmail = `${otherName}@example.com`;
+      const other = await request(baseUrl, '/api/auth/register', {
+        method: 'POST',
+        json: { username: otherName, password, email: otherEmail }
+      });
+      assert.equal(other.response.status, 201);
+      assert.equal(other.body.data.email, otherEmail);
+
+      const duplicateEmail = await request(baseUrl, '/api/auth/register', {
+        method: 'POST',
+        json: { username: `${otherName}x`, password, email: otherEmail }
+      });
+      assert.equal(duplicateEmail.response.status, 409);
+      assert.match(duplicateEmail.body.message, /email/i);
+
+      const otherLogin = await request(baseUrl, '/api/auth/login', {
+        method: 'POST',
+        json: { username: otherName, password }
+      });
+      assert.equal(otherLogin.response.status, 200);
+      const otherCookie = cookieHeader(otherLogin.response);
+      const otherSample = await request(baseUrl, '/users/sample?limit=10', { cookie: otherCookie });
+      assert.equal(otherSample.response.status, 200);
+
+      const promoted = await request(baseUrl, '/admin/role', {
+        method: 'POST',
+        cookie: adminCookie,
+        redirect: 'manual',
+        form: { username: otherName, role: 'admin' }
+      });
+      assert.equal(promoted.response.status, 302);
+      assert.equal(promoted.response.headers.get('location'), '/admin?notice=updated');
+
+      const promotedSession = await request(baseUrl, '/users/sample?limit=10', { cookie: otherCookie });
+      assert.equal(promotedSession.response.status, 401);
+
+      const otherAdminLogin = await request(baseUrl, '/api/auth/login', {
+        method: 'POST',
+        json: { username: otherName, password }
+      });
+      const otherAdminCookie = cookieHeader(otherAdminLogin.response);
+      const otherAdmin = await request(baseUrl, '/admin', { cookie: otherAdminCookie });
+      assert.equal(otherAdmin.response.status, 200);
+      assert.ok(otherAdmin.body.includes(otherEmail));
+
+      const ownRole = await request(baseUrl, '/admin/role', {
+        method: 'POST',
+        cookie: otherAdminCookie,
+        form: { username: otherName, role: 'member' }
+      });
+      assert.equal(ownRole.response.status, 400);
+      assert.match(ownRole.body, /cannot change your own role/i);
+
       const sample = await request(baseUrl, '/users/sample', {
         method: 'POST',
         cookie,
@@ -258,10 +316,19 @@ const withServer = async (app, callback) => {
       const nextPassword = 'test-password-2';
       const reset = await request(baseUrl, '/api/auth/reset', {
         method: 'POST',
+        cookie,
         json: { token: issued.body.data.resetToken, password: nextPassword }
       });
       assert.equal(reset.response.status, 200);
       assert.equal(reset.body.success, true);
+
+      const staleSession = await request(baseUrl, '/users/sample', { cookie });
+      assert.equal(staleSession.response.status, 401);
+      const staleAdmin = await request(baseUrl, '/admin', {
+        cookie: adminCookie,
+        redirect: 'manual'
+      });
+      assert.equal(staleAdmin.response.status, 302);
 
       const oldPassword = await request(baseUrl, '/api/auth/login', {
         method: 'POST',
@@ -309,6 +376,8 @@ const withServer = async (app, callback) => {
         }
       }
       await db('DELETE FROM users WHERE username = ?', [username]);
+      await db('DELETE FROM users WHERE username = ?', [otherName]);
+      await db('DELETE FROM users WHERE username = ?', [`${otherName}x`]);
     }
     await closePool();
   }

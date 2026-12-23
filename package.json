@@ -8,10 +8,12 @@
   "scripts": {
     "start": "node ./bin/www",
     "test": "node ./scripts/smoke-test.js",
-    "test:db": "node ./scripts/db-smoke-test.js"
+    "test:db": "node ./scripts/db-smoke-test.js",
+    "test:redis": "node ./scripts/redis-smoke-test.js"
   },
   "dependencies": {
     "compression": "^1.8.0",
+    "connect-redis": "^7.1.1",
     "cookie-parser": "~1.4.4",
     "cors": "^2.8.5",
     "debug": "~2.6.9",
@@ -24,6 +26,7 @@
     "helmet": "^8.1.0",
     "morgan": "^1.12.0",
     "mysql2": "^3.27.0",
+    "redis": "^5.10.0",
     "session-file-store": "^1.5.0",
     "winston": "^3.17.0",
     "winston-daily-rotate-file": "^5.0.0"

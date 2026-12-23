@@ -2,7 +2,7 @@ const express = require('express');
 const path = require('path');
 const cookieParser = require('cookie-parser');
 const session = require('express-session');
-const FileStore = require('session-file-store')(session);
+const { createSessionStore } = require('./modules/sessionStore');
 const helmet = require("helmet");
 const cors = require('cors');
 const { accessLogger } = require("./middleware/accessLogger");
@@ -67,8 +67,8 @@ if (trustProxy !== undefined) {
 }
 app.disable('x-powered-by');
 
-if (process.env.exec_mode === 'cluster_mode') {
-  logger.warn('PM2 cluster mode is unsafe with the file session store. Run a single fork, or replace FileStore with a shared store before raising instances.');
+if (process.env.exec_mode === 'cluster_mode' && (process.env.SESSION_STORE || 'file') !== 'redis') {
+  logger.warn('PM2 cluster mode is unsafe with the file session store. Set SESSION_STORE=redis before raising instances.');
 }
 
 // 0. Compression
@@ -99,13 +99,9 @@ app.use(express.json({ limit: process.env.JSON_LIMIT || '1mb' }));
 app.use(express.urlencoded({ extended: false, limit: process.env.FORM_LIMIT || '1mb' }));
 app.use(cookieParser());
 
-// 4. Session. FileStore is local to this process.
+// 4. Session. FileStore is local to this process. SESSION_STORE=redis shares it.
 app.use(session({
-  store: new FileStore({
-    path: path.join(__dirname, 'sessions'),
-    retries: 0,
-    ttl: 12 * 60 * 60, // 12 hours
-  }),
+  store: createSessionStore(),
   secret: sessionSecret || 'development-only-session-secret',
   name: process.env.SESSION_NAME || 'sid',
   resave: false,

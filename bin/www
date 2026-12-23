@@ -8,6 +8,8 @@ let app = require('../app');
 let debug = require('debug')('express-mvc:server');
 let http = require('http');
 let { closePool } = require('../modules/db');
+let { closeSessionStore } = require('../modules/sessionStore');
+let { closeCache } = require('../modules/cache');
 
 /**
  * Get port from environment and store in Express.
@@ -52,7 +54,9 @@ function shutdown(signal) {
   forceExit.unref();
 
   server.close((err) => {
-    closePool()
+    closeCache()
+      .then(() => closeSessionStore())
+      .then(() => closePool())
       .catch((closeErr) => {
         console.error(closeErr);
       })

@@ -45,6 +45,11 @@ const resetRuntimeEnv = () => {
   delete process.env.ALLOW_REGISTRATION;
   delete process.env.RATE_LIMIT;
   delete process.env.ALLOWED_IPS;
+  delete process.env.SESSION_STORE;
+  delete process.env.CACHE_STORE;
+  delete process.env.CACHE_TTL_SECONDS;
+  delete process.env.REDIS_URL;
+  delete process.env.PASSWORD_RESET_DEBUG;
 };
 
 const runAuth = (path, { session = {}, ip = '127.0.0.1' } = {}) => new Promise((resolve) => {
@@ -76,6 +81,24 @@ const runAuth = (path, { session = {}, ip = '127.0.0.1' } = {}) => new Promise((
   const hashed = await hashPassword('test-password-1');
   assert.equal(await verifyPassword('test-password-1', hashed), true);
   assert.equal(await verifyPassword('wrong-password', hashed), false);
+
+  const cache = require('../modules/cache');
+  delete process.env.CACHE_STORE;
+  delete process.env.CACHE_TTL_SECONDS;
+  assert.equal(cache.ttlSeconds(), 30);
+  process.env.CACHE_TTL_SECONDS = '0';
+  assert.equal(cache.ttlSeconds(), 30);
+  delete process.env.CACHE_TTL_SECONDS;
+  await cache.set('smoke:item', { ok: true }, 60);
+  assert.deepEqual(await cache.get('smoke:item'), { ok: true });
+  await cache.set('smoke:count', 0, 60);
+  assert.equal(await cache.get('smoke:count'), 0);
+  await cache.delPrefix('smoke:');
+  assert.equal(await cache.get('smoke:item'), null);
+  await cache.closeCache();
+  process.env.CACHE_STORE = 'nope';
+  await assert.rejects(() => cache.get('smoke:item'), /Unknown CACHE_STORE/);
+  delete process.env.CACHE_STORE;
 
   const login = await runAuth('/login');
   assert.equal(login.next, true);
@@ -115,8 +138,41 @@ const runAuth = (path, { session = {}, ip = '127.0.0.1' } = {}) => new Promise((
   await withServer(app, async (baseUrl) => {
     const home = await request(baseUrl, '/');
     assert.equal(home.response.status, 200);
+    assert.match(home.response.headers.get('cache-control') || '', /no-store/);
     assert.match(home.body, /Welcome to Express/);
     assert.match(home.body, /href="\/login"/);
+    assert.doesNotMatch(home.body, /Sign out/);
+
+    const resetNotice = await request(baseUrl, '/login?notice=reset');
+    assert.equal(resetNotice.response.status, 200);
+    assert.match(resetNotice.body, /Password updated\. Sign in\./);
+
+    const forgotPage = await request(baseUrl, '/forgot');
+    assert.equal(forgotPage.response.status, 200);
+    assert.match(forgotPage.body, /Reset password/);
+
+    const badForgot = await request(baseUrl, '/api/auth/forgot', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}'
+    });
+    assert.equal(badForgot.response.status, 400);
+    assert.equal(badForgot.body.success, false);
+
+    const badReset = await request(baseUrl, '/reset');
+    assert.equal(badReset.response.status, 400);
+    assert.match(badReset.body, /This reset link is invalid/);
+
+    const admin = await request(baseUrl, '/admin', { redirect: 'manual' });
+    assert.equal(admin.response.status, 302);
+    assert.equal(admin.response.headers.get('location'), '/login?error=empty_user');
+
+    const browserLogout = await request(baseUrl, '/logout', {
+      method: 'POST',
+      redirect: 'manual'
+    });
+    assert.equal(browserLogout.response.status, 302);
+    assert.equal(browserLogout.response.headers.get('location'), '/');
 
     const loginPage = await request(baseUrl, '/login');
     assert.equal(loginPage.response.status, 200);
@@ -233,6 +289,27 @@ const runAuth = (path, { session = {}, ip = '127.0.0.1' } = {}) => new Promise((
 
     const registerPage = await request(baseUrl, '/register');
     assert.equal(registerPage.response.status, 404);
+
+    const forgotPage = await request(baseUrl, '/forgot');
+    assert.equal(forgotPage.response.status, 200);
+
+    const badForgot = await request(baseUrl, '/api/auth/forgot', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}'
+    });
+    assert.equal(badForgot.response.status, 400);
+
+    const admin = await request(baseUrl, '/admin', { redirect: 'manual' });
+    assert.equal(admin.response.status, 302);
+    assert.equal(admin.response.headers.get('location'), '/login?error=empty_user');
+
+    const browserLogout = await request(baseUrl, '/logout', {
+      method: 'POST',
+      redirect: 'manual'
+    });
+    assert.equal(browserLogout.response.status, 302);
+    assert.equal(browserLogout.response.headers.get('location'), '/');
   });
 
   clearAppCache();

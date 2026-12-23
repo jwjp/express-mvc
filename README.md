@@ -14,7 +14,7 @@ A robust MVC-style boilerplate for Express.js applications with built-in securit
     - Configurable CORS allowlist
     - Rate limiting
     - Speed limiting
-    - Session management with file store
+    - Session management with a file store, or Redis when `SESSION_STORE=redis`
     - Request payload size limits
 
 - **Advanced Logging 📝**
@@ -27,6 +27,7 @@ A robust MVC-style boilerplate for Express.js applications with built-in securit
     - Built-in rate limiting
     - Speed limiting for DDoS protection
     - Static file serving
+    - Optional response cache in memory or Redis
 
 ## 📁 Project Structure
 
@@ -53,7 +54,8 @@ express-mvc/
 
 - Node.js >= 18
 - PM2 (for production deployment)
-- MySQL (optional)
+- MySQL (optional, required for accounts and `/users/sample`)
+- Redis (optional, for a shared session store and cache)
 
 ## 📦 Installation
 
@@ -81,13 +83,19 @@ pm2 start ecosystem.config.js --only express-mvc/development
 npm test
 ```
 
-The default smoke test does not need MySQL. It covers the login page, closed registration, and password hashing.
+The default smoke test does not need MySQL. It covers the login page, closed registration, password hashing, the home page, and the admin redirect.
 
 ```shell script
 RUN_DB_TESTS=true npm run test:db
 ```
 
-The database smoke test applies `sql/schema.sql` to `DB_NAME=sample`, then registers an account, signs in, and calls `/users/sample`. It deletes the rows it created. GitHub Actions runs both tests.
+The database smoke test applies `sql/schema.sql` to `DB_NAME=sample`, then registers an account, signs in, checks roles, resets a password, and calls `/users/sample`. It deletes the rows it created.
+
+```shell script
+RUN_REDIS_TESTS=true npm run test:redis
+```
+
+The Redis smoke test needs MySQL (`DB_NAME=sample`) and `REDIS_URL` (default `redis://127.0.0.1:6379`). It checks that a login creates a `sess:` key and that sample reads use `cache:` keys. GitHub Actions runs all three tests.
 
 ### Production Mode
 ```shell script
@@ -118,6 +126,11 @@ ALLOWED_IPS=
 AUTH_ENABLED=false
 ALLOW_REGISTRATION=false
 QUERY_LOG_ENABLED=false
+SESSION_STORE=file
+REDIS_URL=redis://127.0.0.1:6379
+CACHE_STORE=memory
+CACHE_TTL_SECONDS=30
+PASSWORD_RESET_DEBUG=false
 ```
 
 
@@ -126,29 +139,33 @@ QUERY_LOG_ENABLED=false
 The following features are prepared but optional:
 
 - HTTPS support via Nginx reverse proxy
-- Caching layer
-- A shared session store when you need more than one process
 
 ## 🛡 Security Features
 
 - Helmet.js for security headers
 - Rate limiting: 100 requests per 15 minutes
 - Speed limiting: Delay after 50 requests
-- Session management with FileStore
+- Session management with FileStore, or Redis when `SESSION_STORE=redis`
 - CORS allowlist via `CORS_ORIGINS`
 - JSON and form payload size limits
 
 In production, set `SESSION_SECRET` to a strong non-default value. If the app runs behind a reverse proxy that terminates HTTPS, set `TRUST_PROXY` to the proxy hop count, for example `1`.
 
-Session state is stored in local files. The production PM2 app is one fork. Switch to cluster mode only after replacing that store with a shared store.
+Session state defaults to local files (`SESSION_STORE=file`). The production PM2 app is one fork. Raise `instances` only after `SESSION_STORE=redis` and `REDIS_URL` point at a shared Redis. The app warns if PM2 cluster mode is on while the store is still files.
 
 `ALLOWED_IPS` is optional. Each entry must match `req.ip` exactly and may bypass authentication. A wildcard is not accepted.
 
-Set `AUTH_ENABLED=true` to require `req.session.user_id` outside `/`, `/health`, `/login`, `/register`, `/api/auth/login`, `/api/auth/logout`, `/api/auth/register`, and the static asset prefixes. `/api` and `/users` then return 401 JSON. Other pages redirect to `/login`.
+Set `AUTH_ENABLED=true` to require `req.session.user_id` outside `/`, `/health`, `/login`, `/logout`, `/register`, `/forgot`, `/reset`, `/api/auth/login`, `/api/auth/logout`, `/api/auth/register`, `/api/auth/forgot`, `/api/auth/reset`, and the static asset prefixes. `/api` and `/users` then return 401 JSON. Other pages redirect to `/login`.
 
-`GET /login` and `POST /login` sign in against the `users` table. `POST /api/auth/login` takes the same username and password as JSON. `POST /api/auth/logout` clears the session. Passwords are stored with scrypt. A username is 3 to 32 letters, numbers, or underscores, and a password is 8 to 72 characters.
+`GET /` shows a Login link, or the signed-in username, role, and a Sign out button that posts to `/logout`. `GET /login` and `POST /login` sign in against the `users` table. `POST /api/auth/login` takes the same username and password as JSON. `POST /api/auth/logout` clears the session for API clients. Passwords are stored with scrypt. A username is 3 to 32 letters, numbers, or underscores, and a password is 8 to 72 characters.
 
 Set `ALLOW_REGISTRATION=true` to open `/register` and `POST /api/auth/register`. Leave it false in production after the first account exists.
+
+Accounts have `users.role`, which defaults to `member`. The session stores that role at login. While `AUTH_ENABLED=true`, `/users/sample` requires `member` or `admin`. `GET /admin` always requires `admin`. Promote an account with `UPDATE users SET role = 'admin' WHERE username = '...';` and sign in again. Databases created before this column need `ALTER TABLE users ADD COLUMN role VARCHAR(16) NOT NULL DEFAULT 'member';`.
+
+`GET /forgot` and `POST /forgot` accept a username and always answer "If the account exists, a reset link was issued." `POST /api/auth/forgot` does the same. There is no mailer. The raw token is returned as `data.resetToken` only when `NODE_ENV` is not `production` and `PASSWORD_RESET_DEBUG=true`. `POST /api/auth/reset` and the `/reset` form set a new password when the token is valid. Tokens expire after 30 minutes.
+
+`CACHE_STORE` is `memory` (default), `redis`, or `none`. Sample list and count queries are cached for `CACHE_TTL_SECONDS` (default 30) and cleared after a sample row is created.
 
 `GET /health` stays public and is excluded from rate limiting.
 

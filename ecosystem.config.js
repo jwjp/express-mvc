@@ -32,8 +32,8 @@ module.exports = {
     },
     {
       // production
-      // FileStore sessions are local files. Cluster workers do not share them
-      // safely, so this stays a single fork until a shared store is configured.
+      // FileStore is not safe in cluster mode. Keep instances at 1 unless
+      // SESSION_STORE=redis is set, then you can raise instances.
       name   : "express-mvc/production",
       script : "./bin/www",
       exec_mode: "fork",

@@ -1,10 +1,13 @@
 const express = require('express');
-const path = require('path');
 const router = express.Router();
+const { renderHome } = require('../modules/authPages');
 
-/* GET home page. */
-router.get('/', function(req, res, next) {
-  res.sendFile(path.join(__dirname, '..', 'view', 'index.html'));
+router.get('/', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.type('html').send(renderHome({
+    username: req.session?.username || '',
+    role: req.session?.role || ''
+  }));
 });
 
 module.exports = router;

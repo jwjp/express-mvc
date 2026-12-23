@@ -10,10 +10,15 @@ const PUBLIC_PATHS = new Set([
   '/',
   '/health',
   '/login',
+  '/logout',
   '/register',
+  '/forgot',
+  '/reset',
   '/api/auth/login',
   '/api/auth/logout',
-  '/api/auth/register'
+  '/api/auth/register',
+  '/api/auth/forgot',
+  '/api/auth/reset'
 ]);
 
 const PUBLIC_PREFIXES = [

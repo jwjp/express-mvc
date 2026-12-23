@@ -21,6 +21,15 @@ jobs:
           --health-interval=10s
           --health-timeout=5s
           --health-retries=20
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -44,3 +53,21 @@ jobs:
           SESSION_SECRET: ci-only-session-secret
           QUERY_LOG_ENABLED: "false"
           DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"
+      - name: Redis smoke test
+        run: npm run test:redis
+        env:
+          RUN_REDIS_TESTS: "true"
+          DB_HOST: 127.0.0.1
+          DB_PORT: "3306"
+          DB_NAME: sample
+          DB_USERNAME: root
+          DB_PASSWORD: root
+          NODE_ENV: development
+          AUTH_ENABLED: "true"
+          ALLOW_REGISTRATION: "true"
+          SESSION_SECRET: ci-only-session-secret
+          QUERY_LOG_ENABLED: "false"
+          DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"
+          REDIS_URL: redis://127.0.0.1:6379
+          SESSION_STORE: redis
+          CACHE_STORE: redis

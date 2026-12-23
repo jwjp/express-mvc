@@ -3,6 +3,7 @@ const { body, param, query, matchedData } = require('express-validator');
 const router = express.Router();
 const { getFooBar, getTotalCount, createFoobar } = require('../model/users');
 const { validate } = require('../middleware/validate');
+const { requireRole } = require('../middleware/authorization');
 
 /**
  * GET /
@@ -14,7 +15,7 @@ router.get('/', function(req, res, next) {
 /**
  * GET /users/sample
  */
-router.get('/sample', validate([
+router.get('/sample', requireRole('member', 'admin'), validate([
   query('page').optional().isInt({ min: 1 }).toInt(),
   query('limit').optional().isInt({ min: 1, max: 100 }).toInt()
 ]), async (req, res, next) => {
@@ -44,7 +45,7 @@ router.get('/sample', validate([
 /**
  * GET /users/sample/:id
  */
-router.get('/sample/:id', validate([
+router.get('/sample/:id', requireRole('member', 'admin'), validate([
   param('id').isInt({ min: 1 }).toInt()
 ]), async (req, res, next) => {
   try {
@@ -69,7 +70,7 @@ router.get('/sample/:id', validate([
 /**
  * POST /users/sample
  */
-router.post('/sample', validate([
+router.post('/sample', requireRole('member', 'admin'), validate([
   body('message').trim().isLength({ min: 1, max: 255 }),
   body('comment').trim().isLength({ min: 1, max: 255 })
 ]), async (req, res, next) => {

@@ -1,5 +1,6 @@
 // models/users.js
 const {db, transaction} = require("../modules/db");
+const cache = require("../modules/cache");
 
 /**
  * Sample
@@ -26,7 +27,15 @@ const getFooBar = async ({ limit = 10, offset = 0, id = null } = {}) => {
   sql += ' ORDER BY b.created_at DESC LIMIT ? OFFSET ?';
   params.push(limit, offset);
 
-  return await db(sql, params);
+  const key = `foobar:${id === null ? 'all' : id}:${limit}:${offset}`;
+  const cached = await cache.get(key);
+  if (cached) {
+    return cached;
+  }
+
+  const rows = await db(sql, params);
+  await cache.set(key, rows);
+  return rows;
 };
 
 /**
@@ -39,15 +48,23 @@ const getTotalCount = async () => {
                LEFT JOIN foo f ON b.foo_id = f.id
   `;
 
+  const key = 'foobar:count';
+  const cached = await cache.get(key);
+  if (cached !== null && cached !== undefined) {
+    return cached;
+  }
+
   const [result] = await db(sql);
-  return result.total;
+  const total = Number(result.total);
+  await cache.set(key, total);
+  return total;
 };
 
 /**
  * Sample
  */
 const createFoobar = async (fooData, barData) => {
-  return await transaction(async (conn) => {
+  const created = await transaction(async (conn) => {
     const [fooResult] = await conn.execute(
       'INSERT INTO foo (message) VALUES (?)',
       [fooData.message]
@@ -63,6 +80,9 @@ const createFoobar = async (fooData, barData) => {
       barId: barResult.insertId
     };
   });
+
+  await cache.delPrefix('foobar:');
+  return created;
 };
 
 module.exports = {

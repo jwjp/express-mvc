@@ -42,6 +42,7 @@ const resetRuntimeEnv = () => {
   delete process.env.CORS_ORIGINS;
   delete process.env.SESSION_SECRET;
   delete process.env.AUTH_ENABLED;
+  delete process.env.ALLOW_REGISTRATION;
   delete process.env.RATE_LIMIT;
   delete process.env.ALLOWED_IPS;
 };
@@ -71,6 +72,11 @@ const runAuth = (path, { session = {}, ip = '127.0.0.1' } = {}) => new Promise((
 });
 
 (async () => {
+  const { hashPassword, verifyPassword } = require('../modules/password');
+  const hashed = await hashPassword('test-password-1');
+  assert.equal(await verifyPassword('test-password-1', hashed), true);
+  assert.equal(await verifyPassword('wrong-password', hashed), false);
+
   const login = await runAuth('/login');
   assert.equal(login.next, true);
 
@@ -110,6 +116,42 @@ const runAuth = (path, { session = {}, ip = '127.0.0.1' } = {}) => new Promise((
     const home = await request(baseUrl, '/');
     assert.equal(home.response.status, 200);
     assert.match(home.body, /Welcome to Express/);
+    assert.match(home.body, /href="\/login"/);
+
+    const loginPage = await request(baseUrl, '/login');
+    assert.equal(loginPage.response.status, 200);
+    assert.match(loginPage.body, /Sign in/);
+
+    const badLogin = await request(baseUrl, '/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: 'username=ab&password=short'
+    });
+    assert.equal(badLogin.response.status, 400);
+    assert.match(badLogin.body, /Check the username and password/);
+
+    const registerPage = await request(baseUrl, '/register');
+    assert.equal(registerPage.response.status, 404);
+    assert.match(registerPage.body, /Not found/);
+
+    const badApiLogin = await request(baseUrl, '/api/auth/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}'
+    });
+    assert.equal(badApiLogin.response.status, 400);
+    assert.equal(badApiLogin.body.success, false);
+
+    const closedRegister = await request(baseUrl, '/api/auth/register', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'someone', password: 'test-password-1' })
+    });
+    assert.equal(closedRegister.response.status, 404);
+
+    const logout = await request(baseUrl, '/api/auth/logout', { method: 'POST' });
+    assert.equal(logout.response.status, 200);
+    assert.equal(logout.body.success, true);
 
     const css = await request(baseUrl, '/stylesheets/style.css');
     assert.equal(css.response.status, 200);
@@ -184,6 +226,13 @@ const runAuth = (path, { session = {}, ip = '127.0.0.1' } = {}) => new Promise((
     const users = await request(baseUrl, '/users');
     assert.equal(users.response.status, 401);
     assert.equal(users.body.success, false);
+
+    const loginPage = await request(baseUrl, '/login');
+    assert.equal(loginPage.response.status, 200);
+    assert.match(loginPage.body, /Sign in to continue|Sign in/);
+
+    const registerPage = await request(baseUrl, '/register');
+    assert.equal(registerPage.response.status, 404);
   });
 
   clearAppCache();

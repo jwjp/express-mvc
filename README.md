@@ -81,7 +81,13 @@ pm2 start ecosystem.config.js --only express-mvc/development
 npm test
 ```
 
-The smoke test does not need MySQL.
+The default smoke test does not need MySQL. It covers the login page, closed registration, and password hashing.
+
+```shell script
+RUN_DB_TESTS=true npm run test:db
+```
+
+The database smoke test applies `sql/schema.sql` to `DB_NAME=sample`, then registers an account, signs in, and calls `/users/sample`. It deletes the rows it created. GitHub Actions runs both tests.
 
 ### Production Mode
 ```shell script
@@ -95,6 +101,7 @@ The application can be configured through environment variables in `.env`:
 
 ```
 DB_HOST=localhost
+DB_PORT=3306
 DB_NAME=sample
 DB_USERNAME=root
 DB_PASSWORD=root
@@ -108,6 +115,7 @@ JSON_LIMIT=1mb
 FORM_LIMIT=1mb
 ALLOWED_IPS=
 AUTH_ENABLED=false
+ALLOW_REGISTRATION=false
 QUERY_LOG_ENABLED=false
 ```
 
@@ -135,13 +143,17 @@ Session state is stored in local files. The production PM2 app is one fork. Swit
 
 `ALLOWED_IPS` is optional. Each entry must match `req.ip` exactly and may bypass authentication. A wildcard is not accepted.
 
-Set `AUTH_ENABLED=true` to require `req.session.user_id` outside `/`, `/health`, `/login`, `/api/auth/login`, `/api/auth/logout`, and the static asset prefixes. `/api` and `/users` then return 401 JSON. Other pages redirect to `/login`.
+Set `AUTH_ENABLED=true` to require `req.session.user_id` outside `/`, `/health`, `/login`, `/register`, `/api/auth/login`, `/api/auth/logout`, `/api/auth/register`, and the static asset prefixes. `/api` and `/users` then return 401 JSON. Other pages redirect to `/login`.
+
+`GET /login` and `POST /login` sign in against the `users` table. `POST /api/auth/login` takes the same username and password as JSON. `POST /api/auth/logout` clears the session. Passwords are stored with scrypt. A username is 3 to 32 letters, numbers, or underscores, and a password is 8 to 72 characters.
+
+Set `ALLOW_REGISTRATION=true` to open `/register` and `POST /api/auth/register`. Leave it false in production after the first account exists.
 
 `GET /health` stays public and is excluded from rate limiting.
 
 Set `QUERY_LOG_ENABLED=true` only when non-SELECT SQL logging is acceptable for the environment.
 
-MySQL is unused until a model calls `db()`. Apply `sql/schema.sql` before calling `/users/sample`. `DB_HOST`, `DB_NAME`, and `DB_USERNAME` are required at the first query.
+Apply `sql/schema.sql` before using `/users/sample` or login. `DB_HOST`, `DB_NAME`, and `DB_USERNAME` are required at the first query. `DB_PORT` defaults to 3306.
 
 ## 📝 Logging
 

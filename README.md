@@ -61,7 +61,7 @@ express-mvc/
 
 ```shell script
 # Clone the repository
-git clone https://github.com/jiwonio/express-mvc.git
+git clone https://github.com/jwjp/express-mvc.git
 
 # Install dependencies
 npm install

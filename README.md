@@ -1,5 +1,7 @@
 # Express MVC 🚀
 
+> **This project moved to [express-ejs](https://github.com/jwjp/express-ejs).** Redis sessions, the cache, `/health`, role management, and signing out everywhere after a password reset are part of it now. Use `express-ejs` for new projects. The databases are not compatible: this project has usernames and scrypt hashes, `express-ejs` has email addresses and bcrypt hashes.
+
 A robust MVC-style boilerplate for Express.js applications with built-in security, logging, and performance optimizations.
 
 ## 🌟 Features
